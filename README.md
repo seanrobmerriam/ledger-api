@@ -22,7 +22,7 @@ With Docker:
 docker compose up --build
 ```
 
-Or with Go 1.25+:
+Or with Go 1.26+:
 
 ```sh
 go run ./cmd/ledgerd                 # persists to ./ledger.db
