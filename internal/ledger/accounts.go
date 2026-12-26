@@ -112,8 +112,14 @@ func getAccount(ctx context.Context, q querier, id string, now time.Time) (Accou
 	return a, nil
 }
 
-// heldAmount is the total reserved on an account by active holds. Holds do
-// not exist yet, so nothing is ever held.
+// heldAmount is the total reserved on an account by holds that are active
+// and not yet expired at now.
 func heldAmount(ctx context.Context, q querier, accountID string, now time.Time) (int64, error) {
-	return 0, nil
+	var held int64
+	err := q.QueryRowContext(ctx,
+		`SELECT COALESCE(SUM(amount), 0) FROM holds
+		 WHERE source_account_id = ? AND status = 'active'
+		   AND (expires_at IS NULL OR expires_at > ?)`,
+		accountID, formatTime(now)).Scan(&held)
+	return held, err
 }

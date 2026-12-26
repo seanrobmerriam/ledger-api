@@ -18,6 +18,7 @@ CREATE TABLE IF NOT EXISTS transactions (
 	id          TEXT PRIMARY KEY,
 	description TEXT NOT NULL,
 	currency    TEXT NOT NULL,
+	hold_id     TEXT,
 	created_at  TEXT NOT NULL
 );
 
@@ -32,6 +33,24 @@ CREATE TABLE IF NOT EXISTS entries (
 
 CREATE INDEX IF NOT EXISTS entries_by_account ON entries (account_id, seq);
 CREATE INDEX IF NOT EXISTS entries_by_transaction ON entries (transaction_id);
+
+CREATE TABLE IF NOT EXISTS holds (
+	id                     TEXT PRIMARY KEY,
+	source_account_id      TEXT NOT NULL REFERENCES accounts (id),
+	destination_account_id TEXT NOT NULL REFERENCES accounts (id),
+	currency               TEXT NOT NULL,
+	amount                 INTEGER NOT NULL CHECK (amount > 0),
+	-- 'expired' is never stored: an active hold past expires_at is reported
+	-- as expired, so expiry needs no background job.
+	status                 TEXT NOT NULL CHECK (status IN ('active', 'captured', 'released')),
+	expires_at             TEXT,
+	captured_amount        INTEGER NOT NULL DEFAULT 0 CHECK (captured_amount >= 0 AND captured_amount <= amount),
+	transaction_id         TEXT REFERENCES transactions (id),
+	created_at             TEXT NOT NULL,
+	updated_at             TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS holds_active_by_source ON holds (source_account_id) WHERE status = 'active';
 
 CREATE TRIGGER IF NOT EXISTS entries_no_update BEFORE UPDATE ON entries
 BEGIN

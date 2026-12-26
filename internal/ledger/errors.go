@@ -7,11 +7,13 @@ import "fmt"
 type Code string
 
 const (
-	CodeInvalid           Code = "invalid_request"
-	CodeNotFound          Code = "not_found"
-	CodeInsufficientFunds Code = "insufficient_funds"
-	CodeCurrencyMismatch  Code = "currency_mismatch"
-	CodeSameAccount       Code = "same_account"
+	CodeInvalid            Code = "invalid_request"
+	CodeNotFound           Code = "not_found"
+	CodeInsufficientFunds  Code = "insufficient_funds"
+	CodeCurrencyMismatch   Code = "currency_mismatch"
+	CodeSameAccount        Code = "same_account"
+	CodeHoldNotActive      Code = "hold_not_active"
+	CodeCaptureExceedsHold Code = "capture_exceeds_hold"
 )
 
 // Error is a business-rule failure. Anything that is not an *Error is an
@@ -37,11 +39,13 @@ func (e *Error) Is(target error) bool {
 
 // Sentinels for errors.Is checks.
 var (
-	ErrInvalid           = &Error{Code: CodeInvalid}
-	ErrNotFound          = &Error{Code: CodeNotFound}
-	ErrInsufficientFunds = &Error{Code: CodeInsufficientFunds}
-	ErrCurrencyMismatch  = &Error{Code: CodeCurrencyMismatch}
-	ErrSameAccount       = &Error{Code: CodeSameAccount}
+	ErrInvalid            = &Error{Code: CodeInvalid}
+	ErrNotFound           = &Error{Code: CodeNotFound}
+	ErrInsufficientFunds  = &Error{Code: CodeInsufficientFunds}
+	ErrCurrencyMismatch   = &Error{Code: CodeCurrencyMismatch}
+	ErrSameAccount        = &Error{Code: CodeSameAccount}
+	ErrHoldNotActive      = &Error{Code: CodeHoldNotActive}
+	ErrCaptureExceedsHold = &Error{Code: CodeCaptureExceedsHold}
 )
 
 func errorf(code Code, format string, args ...any) *Error {

@@ -20,9 +20,18 @@ type Ledger struct {
 	now func() time.Time
 }
 
+// Option configures a Ledger.
+type Option func(*Ledger)
+
+// WithClock replaces the time source. Tests use it to move time forward and
+// watch holds expire.
+func WithClock(now func() time.Time) Option {
+	return func(l *Ledger) { l.now = func() time.Time { return now().UTC() } }
+}
+
 // Open opens (or creates) the ledger at path. Use ":memory:" for a
 // throwaway in-memory ledger.
-func Open(ctx context.Context, path string) (*Ledger, error) {
+func Open(ctx context.Context, path string, opts ...Option) (*Ledger, error) {
 	db, err := sql.Open("sqlite", dsn(path))
 	if err != nil {
 		return nil, err
@@ -39,7 +48,11 @@ func Open(ctx context.Context, path string) (*Ledger, error) {
 		db.Close()
 		return nil, fmt.Errorf("apply schema: %w", err)
 	}
-	return &Ledger{db: db, now: func() time.Time { return time.Now().UTC() }}, nil
+	l := &Ledger{db: db, now: func() time.Time { return time.Now().UTC() }}
+	for _, opt := range opts {
+		opt(l)
+	}
+	return l, nil
 }
 
 func dsn(path string) string {
@@ -82,7 +95,10 @@ func (l *Ledger) Update(ctx context.Context, fn func(ctx context.Context, tx *Tx
 	return sqlTx.Commit()
 }
 
-const timeLayout = time.RFC3339Nano
+// timeLayout is fixed-width so stored timestamps compare correctly as
+// strings, which the expiry queries rely on. RFC3339Nano trims trailing
+// zeros and would not.
+const timeLayout = "2006-01-02T15:04:05.000000000Z07:00"
 
 func formatTime(t time.Time) string { return t.UTC().Format(timeLayout) }
 
