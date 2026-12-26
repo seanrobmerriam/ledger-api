@@ -34,15 +34,15 @@ func New(cfg Config) http.Handler {
 func (s *server) routes() {
 	s.mux.HandleFunc("GET /healthz", s.handleHealthz)
 
-	s.mux.HandleFunc("POST /v1/accounts", s.handleCreateAccount)
+	s.mux.HandleFunc("POST /v1/accounts", s.write(opCreateAccount))
 	s.mux.HandleFunc("GET /v1/accounts/{id}", s.handleGetAccount)
 	s.mux.HandleFunc("GET /v1/accounts/{id}/entries", s.handleListEntries)
-	s.mux.HandleFunc("POST /v1/transfers", s.handleTransfer)
+	s.mux.HandleFunc("POST /v1/transfers", s.write(opTransfer))
 	s.mux.HandleFunc("GET /v1/transactions/{id}", s.handleGetTransaction)
-	s.mux.HandleFunc("POST /v1/holds", s.handleCreateHold)
+	s.mux.HandleFunc("POST /v1/holds", s.write(opCreateHold))
 	s.mux.HandleFunc("GET /v1/holds/{id}", s.handleGetHold)
-	s.mux.HandleFunc("POST /v1/holds/{id}/capture", s.handleCaptureHold)
-	s.mux.HandleFunc("POST /v1/holds/{id}/release", s.handleReleaseHold)
+	s.mux.HandleFunc("POST /v1/holds/{id}/capture", s.write(opCaptureHold))
+	s.mux.HandleFunc("POST /v1/holds/{id}/release", s.write(opReleaseHold))
 }
 
 func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {

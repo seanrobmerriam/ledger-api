@@ -22,3 +22,15 @@ jobs:
         run: go vet ./...
       - name: Test
         run: go test -race -count=1 ./...
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image
+        run: docker build -t ledger-api .
+      - name: Run the demo against the container
+        run: |
+          docker run -d --name ledger -p 8080:8080 ledger-api
+          for i in $(seq 1 30); do curl -sf localhost:8080/healthz && break; sleep 1; done
+          ./scripts/demo.sh

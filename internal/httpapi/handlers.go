@@ -1,6 +1,8 @@
 package httpapi
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -10,28 +12,17 @@ import (
 	"github.com/seanrobmerriam/ledger-api/internal/ledger"
 )
 
-const maxBodyBytes = 1 << 20
-
-// decodeBody reads exactly one JSON object into v. Unknown fields, trailing
-// data, fractional amounts and amounts sent as strings are all rejected:
-// for money, a strict parser is cheaper than a surprising one.
-func decodeBody(w http.ResponseWriter, r *http.Request, v any) error {
-	return decode(w, r, v, false)
-}
-
-// decodeOptionalBody is decodeBody for endpoints where every field is
-// optional, so an empty body is fine.
-func decodeOptionalBody(w http.ResponseWriter, r *http.Request, v any) error {
-	return decode(w, r, v, true)
-}
-
-func decode(w http.ResponseWriter, r *http.Request, v any, allowEmpty bool) error {
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBodyBytes))
+// decodeJSON parses exactly one JSON object from body into v. Unknown
+// fields, trailing data, fractional amounts and amounts sent as strings are
+// all rejected: for money, a strict parser is cheaper than a surprising one.
+// With allowEmpty, an empty body leaves v untouched.
+func decodeJSON(body []byte, v any, allowEmpty bool) error {
+	if allowEmpty && len(bytes.TrimSpace(body)) == 0 {
+		return nil
+	}
+	dec := json.NewDecoder(bytes.NewReader(body))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(v); err != nil {
-		if allowEmpty && errors.Is(err, io.EOF) {
-			return nil
-		}
 		return &ledger.Error{Code: ledger.CodeInvalid, Detail: "request body: " + err.Error()}
 	}
 	if err := dec.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
@@ -41,23 +32,25 @@ func decode(w http.ResponseWriter, r *http.Request, v any, allowEmpty bool) erro
 }
 
 var statusByCode = map[ledger.Code]int{
-	ledger.CodeInvalid:            http.StatusBadRequest,
-	ledger.CodeNotFound:           http.StatusNotFound,
-	ledger.CodeInsufficientFunds:  http.StatusUnprocessableEntity,
-	ledger.CodeCurrencyMismatch:   http.StatusUnprocessableEntity,
-	ledger.CodeSameAccount:        http.StatusUnprocessableEntity,
-	ledger.CodeHoldNotActive:      http.StatusConflict,
-	ledger.CodeCaptureExceedsHold: http.StatusUnprocessableEntity,
+	ledger.CodeInvalid:             http.StatusBadRequest,
+	ledger.CodeNotFound:            http.StatusNotFound,
+	ledger.CodeInsufficientFunds:   http.StatusUnprocessableEntity,
+	ledger.CodeCurrencyMismatch:    http.StatusUnprocessableEntity,
+	ledger.CodeSameAccount:         http.StatusUnprocessableEntity,
+	ledger.CodeHoldNotActive:       http.StatusConflict,
+	ledger.CodeCaptureExceedsHold:  http.StatusUnprocessableEntity,
+	ledger.CodeIdempotencyKeyReuse: http.StatusUnprocessableEntity,
 }
 
 var titleByCode = map[ledger.Code]string{
-	ledger.CodeInvalid:            "Invalid request",
-	ledger.CodeNotFound:           "Not found",
-	ledger.CodeInsufficientFunds:  "Insufficient funds",
-	ledger.CodeCurrencyMismatch:   "Currency mismatch",
-	ledger.CodeSameAccount:        "Same account",
-	ledger.CodeHoldNotActive:      "Hold not active",
-	ledger.CodeCaptureExceedsHold: "Capture exceeds hold",
+	ledger.CodeInvalid:             "Invalid request",
+	ledger.CodeNotFound:            "Not found",
+	ledger.CodeInsufficientFunds:   "Insufficient funds",
+	ledger.CodeCurrencyMismatch:    "Currency mismatch",
+	ledger.CodeSameAccount:         "Same account",
+	ledger.CodeHoldNotActive:       "Hold not active",
+	ledger.CodeCaptureExceedsHold:  "Capture exceeds hold",
+	ledger.CodeIdempotencyKeyReuse: "Idempotency key reused",
 }
 
 // problemFor turns an error into a problem body. Business errors keep their
@@ -83,19 +76,7 @@ func (s *server) writeError(w http.ResponseWriter, r *http.Request, err error) {
 	writeProblem(w, s.problemFor(r, err))
 }
 
-func (s *server) handleCreateAccount(w http.ResponseWriter, r *http.Request) {
-	var req ledger.NewAccount
-	if err := decodeBody(w, r, &req); err != nil {
-		s.writeError(w, r, err)
-		return
-	}
-	a, err := s.ledger.CreateAccount(r.Context(), req)
-	if err != nil {
-		s.writeError(w, r, err)
-		return
-	}
-	writeJSON(w, http.StatusCreated, a)
-}
+// Read endpoints.
 
 func (s *server) handleGetAccount(w http.ResponseWriter, r *http.Request) {
 	a, err := s.ledger.Account(r.Context(), r.PathValue("id"))
@@ -129,20 +110,6 @@ func (s *server) handleListEntries(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, entriesPage{Data: entries, Next: next})
 }
 
-func (s *server) handleTransfer(w http.ResponseWriter, r *http.Request) {
-	var req ledger.TransferRequest
-	if err := decodeBody(w, r, &req); err != nil {
-		s.writeError(w, r, err)
-		return
-	}
-	txn, err := s.ledger.Transfer(r.Context(), req)
-	if err != nil {
-		s.writeError(w, r, err)
-		return
-	}
-	writeJSON(w, http.StatusCreated, txn)
-}
-
 func (s *server) handleGetTransaction(w http.ResponseWriter, r *http.Request) {
 	txn, err := s.ledger.Transaction(r.Context(), r.PathValue("id"))
 	if err != nil {
@@ -150,20 +117,6 @@ func (s *server) handleGetTransaction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, txn)
-}
-
-func (s *server) handleCreateHold(w http.ResponseWriter, r *http.Request) {
-	var req ledger.HoldRequest
-	if err := decodeBody(w, r, &req); err != nil {
-		s.writeError(w, r, err)
-		return
-	}
-	h, err := s.ledger.CreateHold(r.Context(), req)
-	if err != nil {
-		s.writeError(w, r, err)
-		return
-	}
-	writeJSON(w, http.StatusCreated, h)
 }
 
 func (s *server) handleGetHold(w http.ResponseWriter, r *http.Request) {
@@ -175,33 +128,53 @@ func (s *server) handleGetHold(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, h)
 }
 
+// Write operations. Each runs inside a ledger transaction supplied by
+// s.write, which also handles Idempotency-Key.
+
+func opCreateAccount(ctx context.Context, tx *ledger.Tx, r *http.Request, body []byte) (int, any, error) {
+	var req ledger.NewAccount
+	if err := decodeJSON(body, &req, false); err != nil {
+		return 0, nil, err
+	}
+	a, err := tx.CreateAccount(ctx, req)
+	return http.StatusCreated, a, err
+}
+
+func opTransfer(ctx context.Context, tx *ledger.Tx, r *http.Request, body []byte) (int, any, error) {
+	var req ledger.TransferRequest
+	if err := decodeJSON(body, &req, false); err != nil {
+		return 0, nil, err
+	}
+	txn, err := tx.Transfer(ctx, req)
+	return http.StatusCreated, txn, err
+}
+
+func opCreateHold(ctx context.Context, tx *ledger.Tx, r *http.Request, body []byte) (int, any, error) {
+	var req ledger.HoldRequest
+	if err := decodeJSON(body, &req, false); err != nil {
+		return 0, nil, err
+	}
+	h, err := tx.CreateHold(ctx, req)
+	return http.StatusCreated, h, err
+}
+
 type captureRequest struct {
 	Amount int64 `json:"amount"`
 }
 
-func (s *server) handleCaptureHold(w http.ResponseWriter, r *http.Request) {
+func opCaptureHold(ctx context.Context, tx *ledger.Tx, r *http.Request, body []byte) (int, any, error) {
 	var req captureRequest
-	if err := decodeOptionalBody(w, r, &req); err != nil {
-		s.writeError(w, r, err)
-		return
+	if err := decodeJSON(body, &req, true); err != nil {
+		return 0, nil, err
 	}
-	txn, err := s.ledger.CaptureHold(r.Context(), r.PathValue("id"), req.Amount)
-	if err != nil {
-		s.writeError(w, r, err)
-		return
-	}
-	writeJSON(w, http.StatusCreated, txn)
+	txn, err := tx.CaptureHold(ctx, r.PathValue("id"), req.Amount)
+	return http.StatusCreated, txn, err
 }
 
-func (s *server) handleReleaseHold(w http.ResponseWriter, r *http.Request) {
-	if err := decodeOptionalBody(w, r, &struct{}{}); err != nil {
-		s.writeError(w, r, err)
-		return
+func opReleaseHold(ctx context.Context, tx *ledger.Tx, r *http.Request, body []byte) (int, any, error) {
+	if err := decodeJSON(body, &struct{}{}, true); err != nil {
+		return 0, nil, err
 	}
-	h, err := s.ledger.ReleaseHold(r.Context(), r.PathValue("id"))
-	if err != nil {
-		s.writeError(w, r, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, h)
+	h, err := tx.ReleaseHold(ctx, r.PathValue("id"))
+	return http.StatusOK, h, err
 }
