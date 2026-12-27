@@ -15,6 +15,7 @@ type Transaction struct {
 	Description string    `json:"description"`
 	Currency    string    `json:"currency"`
 	Entries     []Entry   `json:"entries"`
+	HoldID      *string   `json:"hold_id"`
 	CreatedAt   time.Time `json:"created_at"`
 }
 
@@ -55,7 +56,7 @@ func (tx *Tx) Transfer(ctx context.Context, req TransferRequest) (Transaction, e
 	if err := validateMovement(req.From, req.To, req.Amount, req.Currency, req.Description); err != nil {
 		return Transaction{}, err
 	}
-	return tx.post(ctx, req.Description, req.Currency, []leg{
+	return tx.post(ctx, req.Description, req.Currency, nil, []leg{
 		{accountID: req.From, amount: -req.Amount},
 		{accountID: req.To, amount: req.Amount},
 	})
@@ -89,7 +90,7 @@ type leg struct {
 //   - every account exists and is in the transaction's currency;
 //   - no account without allow_negative ends below its held amount;
 //   - no balance overflows int64.
-func (tx *Tx) post(ctx context.Context, description, currency string, legs []leg) (Transaction, error) {
+func (tx *Tx) post(ctx context.Context, description, currency string, holdID *string, legs []leg) (Transaction, error) {
 	if len(legs) < 2 {
 		return Transaction{}, fmt.Errorf("post: need at least two legs, got %d", len(legs))
 	}
@@ -127,11 +128,12 @@ func (tx *Tx) post(ctx context.Context, description, currency string, legs []leg
 		ID:          newID("txn"),
 		Description: description,
 		Currency:    currency,
+		HoldID:      holdID,
 		CreatedAt:   now,
 	}
 	if _, err := tx.tx.ExecContext(ctx,
-		`INSERT INTO transactions (id, description, currency, created_at) VALUES (?, ?, ?, ?)`,
-		txn.ID, txn.Description, txn.Currency, formatTime(now)); err != nil {
+		`INSERT INTO transactions (id, description, currency, hold_id, created_at) VALUES (?, ?, ?, ?, ?)`,
+		txn.ID, txn.Description, txn.Currency, holdID, formatTime(now)); err != nil {
 		return Transaction{}, err
 	}
 	for _, lg := range legs {
@@ -161,8 +163,8 @@ func getTransaction(ctx context.Context, q querier, id string) (Transaction, err
 		created string
 	)
 	err := q.QueryRowContext(ctx,
-		`SELECT id, description, currency, created_at FROM transactions WHERE id = ?`, id,
-	).Scan(&txn.ID, &txn.Description, &txn.Currency, &created)
+		`SELECT id, description, currency, hold_id, created_at FROM transactions WHERE id = ?`, id,
+	).Scan(&txn.ID, &txn.Description, &txn.Currency, &txn.HoldID, &created)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Transaction{}, errorf(CodeNotFound, "transaction %s does not exist", id)
 	}

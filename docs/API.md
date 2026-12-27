@@ -69,6 +69,7 @@ transfer or hold that would take their `available` balance below zero.
   "currency": "USD",
   "amount": 20000,
   "status": "active",
+  "captured_amount": 0,
   "expires_at": "2026-12-27T17:31:00Z",
   "transaction_id": null,
   "created_at": "2026-12-26T17:31:00Z"
