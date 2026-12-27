@@ -144,9 +144,28 @@ docs/API.md         API contract
 scripts/demo.sh     curl walkthrough
 ```
 
-## What production would add
+## What to change for production
 
-Authentication and per-client scoping of idempotency keys, pruning of old
-keys, Postgres with row-level locking, multi-leg transactions and currency
-conversion through FX accounts, cursor tokens that hide internal ids, and
-metrics on posting latency and rejection codes.
+This build is tuned for a reviewer running it on a laptop. Before it handled
+real money, I would change these:
+
+- **Storage:** move from SQLite to Postgres and drop the single-connection
+  pool. Keep the same `Tx` boundaries, and lock the accounts a posting
+  touches with `SELECT ... FOR UPDATE` in a fixed order (by id) so concurrent
+  transfers cannot deadlock.
+- **Schema migrations:** replace the `CREATE ... IF NOT EXISTS` schema with
+  versioned migrations that run before the service starts.
+- **Authentication:** require API keys or mTLS, and scope accounts and
+  idempotency keys to the calling client, so one client's key can never
+  replay another client's response.
+- **Idempotency key retention:** prune stored keys older than the retry
+  window (24 hours is common) on a schedule, instead of keeping them forever.
+- **Amounts in JSON:** accept and return amounts as strings as well as
+  numbers, because JavaScript clients lose precision above 2^53.
+- **Pagination:** return opaque cursor tokens instead of raw entry ids.
+- **Multi-leg transactions and currency conversion:** expose `post()` as a
+  journal endpoint, and convert currencies through FX accounts rather than
+  rejecting mixed-currency transfers.
+- **Operations:** add request ids to logs, metrics on posting latency and
+  rejection codes, request timeouts and rate limits, and run
+  `CheckInvariants` on a schedule with an alert when it fails.
