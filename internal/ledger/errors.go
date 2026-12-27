@@ -14,6 +14,9 @@ const (
 	CodeSameAccount        Code = "same_account"
 	CodeHoldNotActive      Code = "hold_not_active"
 	CodeCaptureExceedsHold Code = "capture_exceeds_hold"
+	// CodeIdempotencyKeyReuse means a key was sent again with a different
+	// request. It is never stored, since it is about the key, not the request.
+	CodeIdempotencyKeyReuse Code = "idempotency_key_reuse"
 )
 
 // Error is a business-rule failure. Anything that is not an *Error is an
@@ -39,13 +42,14 @@ func (e *Error) Is(target error) bool {
 
 // Sentinels for errors.Is checks.
 var (
-	ErrInvalid            = &Error{Code: CodeInvalid}
-	ErrNotFound           = &Error{Code: CodeNotFound}
-	ErrInsufficientFunds  = &Error{Code: CodeInsufficientFunds}
-	ErrCurrencyMismatch   = &Error{Code: CodeCurrencyMismatch}
-	ErrSameAccount        = &Error{Code: CodeSameAccount}
-	ErrHoldNotActive      = &Error{Code: CodeHoldNotActive}
-	ErrCaptureExceedsHold = &Error{Code: CodeCaptureExceedsHold}
+	ErrInvalid             = &Error{Code: CodeInvalid}
+	ErrNotFound            = &Error{Code: CodeNotFound}
+	ErrInsufficientFunds   = &Error{Code: CodeInsufficientFunds}
+	ErrCurrencyMismatch    = &Error{Code: CodeCurrencyMismatch}
+	ErrSameAccount         = &Error{Code: CodeSameAccount}
+	ErrHoldNotActive       = &Error{Code: CodeHoldNotActive}
+	ErrCaptureExceedsHold  = &Error{Code: CodeCaptureExceedsHold}
+	ErrIdempotencyKeyReuse = &Error{Code: CodeIdempotencyKeyReuse}
 )
 
 func errorf(code Code, format string, args ...any) *Error {

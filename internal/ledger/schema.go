@@ -52,6 +52,17 @@ CREATE TABLE IF NOT EXISTS holds (
 
 CREATE INDEX IF NOT EXISTS holds_active_by_source ON holds (source_account_id) WHERE status = 'active';
 
+-- Stored responses for Idempotency-Key. Kept indefinitely here; a
+-- production system would prune rows older than its retry window.
+CREATE TABLE IF NOT EXISTS idempotency_keys (
+	key          TEXT PRIMARY KEY,
+	fingerprint  TEXT NOT NULL,
+	status       INTEGER NOT NULL,
+	content_type TEXT NOT NULL,
+	body         BLOB NOT NULL,
+	created_at   TEXT NOT NULL
+);
+
 CREATE TRIGGER IF NOT EXISTS entries_no_update BEFORE UPDATE ON entries
 BEGIN
 	SELECT RAISE(ABORT, 'entries are append-only');
