@@ -13,23 +13,31 @@ import (
 	"time"
 
 	"github.com/seanrobmerriam/ledger-api/internal/httpapi"
+	"github.com/seanrobmerriam/ledger-api/internal/ledger"
 )
 
 func main() {
 	addr := flag.String("addr", envOr("LEDGER_ADDR", ":8080"), "listen address")
+	dbPath := flag.String("db", envOr("LEDGER_DB", "ledger.db"), `SQLite file, or ":memory:" for a throwaway ledger`)
 	flag.Parse()
 
 	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
-	if err := run(*addr, log); err != nil {
+	if err := run(*addr, *dbPath, log); err != nil {
 		log.Error("ledgerd stopped", "err", err)
 		os.Exit(1)
 	}
 }
 
-func run(addr string, log *slog.Logger) error {
+func run(addr, dbPath string, log *slog.Logger) error {
+	l, err := ledger.Open(context.Background(), dbPath)
+	if err != nil {
+		return err
+	}
+	defer l.Close()
+
 	srv := &http.Server{
 		Addr:              addr,
-		Handler:           httpapi.New(httpapi.Config{Logger: log}),
+		Handler:           httpapi.New(httpapi.Config{Ledger: l, Logger: log}),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 
@@ -38,7 +46,7 @@ func run(addr string, log *slog.Logger) error {
 
 	errc := make(chan error, 1)
 	go func() {
-		log.Info("ledgerd listening", "addr", addr)
+		log.Info("ledgerd listening", "addr", addr, "db", dbPath)
 		errc <- srv.ListenAndServe()
 	}()
 

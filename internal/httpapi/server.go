@@ -4,16 +4,20 @@ package httpapi
 import (
 	"log/slog"
 	"net/http"
+
+	"github.com/seanrobmerriam/ledger-api/internal/ledger"
 )
 
 // Config holds the server's dependencies.
 type Config struct {
+	Ledger *ledger.Ledger
 	Logger *slog.Logger
 }
 
 type server struct {
-	log *slog.Logger
-	mux *http.ServeMux
+	ledger *ledger.Ledger
+	log    *slog.Logger
+	mux    *http.ServeMux
 }
 
 // New returns an http.Handler serving the ledger API.
@@ -22,25 +26,32 @@ func New(cfg Config) http.Handler {
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
-	s := &server{log: log, mux: http.NewServeMux()}
+	s := &server{ledger: cfg.Ledger, log: log, mux: http.NewServeMux()}
 	s.routes()
 	return s
 }
 
 func (s *server) routes() {
 	s.mux.HandleFunc("GET /healthz", s.handleHealthz)
+
+	s.mux.HandleFunc("POST /v1/accounts", s.handleCreateAccount)
+	s.mux.HandleFunc("GET /v1/accounts/{id}", s.handleGetAccount)
+	s.mux.HandleFunc("GET /v1/accounts/{id}/entries", s.handleListEntries)
+	s.mux.HandleFunc("POST /v1/transfers", s.handleTransfer)
+	s.mux.HandleFunc("GET /v1/transactions/{id}", s.handleGetTransaction)
 }
 
 func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	h, pattern := s.mux.Handler(r)
-	if pattern == "" {
+	// mux.Handler is only used to detect an unmatched route; ServeMux.ServeHTTP
+	// below is what fills in r.PathValue.
+	if _, pattern := s.mux.Handler(r); pattern == "" {
 		// Unknown route or wrong method: answer in problem+json rather than
 		// the mux's plain-text default.
 		writeProblem(w, newProblem(http.StatusNotFound, "not_found", "Not found",
 			"no route for "+r.Method+" "+r.URL.Path))
 		return
 	}
-	h.ServeHTTP(w, r)
+	s.mux.ServeHTTP(w, r)
 }
 
 func (s *server) handleHealthz(w http.ResponseWriter, _ *http.Request) {
